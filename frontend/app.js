@@ -694,10 +694,12 @@ function historyRow(r) {
   if (state.confirmingId === r.id) {
     return `
       <tr class="confirming">
-        <td colspan="9">Delete the test from ${esc(fullFormat.format(r.time))}? This cannot be undone.</td>
-        <td><div class="row-actions">
-          <button class="button ghost" type="button" data-cancel-delete>Cancel</button>
-          <button class="button danger solid" type="button" data-confirm-delete="${r.id}">Delete</button>
+        <td colspan="${HISTORY_COLUMNS.length + 1}"><div class="confirm-bar">
+          <span>Delete the test from ${esc(fullFormat.format(r.time))}? This cannot be undone.</span>
+          <div class="row-actions">
+            <button class="button ghost" type="button" data-cancel-delete>Cancel</button>
+            <button class="button danger solid" type="button" data-confirm-delete="${r.id}">Delete</button>
+          </div>
         </div></td>
       </tr>`;
   }

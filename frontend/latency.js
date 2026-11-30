@@ -352,8 +352,10 @@ export function targetsPanelMarkup(ctx, targets) {
   const rows = targets
     .map((t) =>
       state.confirmingId === `target-${t.id}`
-        ? `<tr class="confirming"><td colspan="4">Delete ${esc(t.name)} and all its samples? This cannot be undone.</td>
-            <td><div class="row-actions"><button class="button ghost" type="button" data-cancel-delete>Cancel</button><button class="button danger solid" type="button" data-confirm-target="${t.id}">Delete</button></div></td></tr>`
+        ? `<tr class="confirming"><td colspan="5"><div class="confirm-bar">
+            <span>Delete ${esc(t.name)} and all its samples? This cannot be undone.</span>
+            <div class="row-actions"><button class="button ghost" type="button" data-cancel-delete>Cancel</button><button class="button danger solid" type="button" data-confirm-target="${t.id}">Delete</button></div>
+          </div></td></tr>`
         : `<tr>
             <td class="row-label">${esc(t.name)}</td>
             <td>${LAYER_LABEL[t.layer] ?? esc(t.layer)}</td>
