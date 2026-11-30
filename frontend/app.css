@@ -625,7 +625,7 @@ tr.confirming:hover td { background: var(--bad-wash); }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px 16px;
   max-width: min(100%, calc(100vw - 48px));
 }
