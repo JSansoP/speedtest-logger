@@ -8,7 +8,6 @@ services:
       - "5000:5000"
     volumes:
       - speedtest_data:/app/data
-    shm_size: '512mb'
     environment:
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
       - HEARTBEAT_URL=${HEARTBEAT_URL:-}

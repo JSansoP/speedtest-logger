@@ -6,7 +6,7 @@ A fully containerized, automated internet performance monitor with a modern dash
 
 ## ✨ Features
 
-- **Automated Monitoring**: Scheduled speedtests (from 1 minute to any interval) using `fast-cli` (Fast.com powered by Netflix).
+- **Automated Monitoring**: Scheduled speedtests against Cloudflare's speed test (`speed.cloudflare.com`), anchored at minute 36 (hourly runs at :36, off the top of the hour). Each run uses a fixed data budget: 200 MB download and 25 MB upload over 4 parallel connections, plus 10 empty requests for latency. Results are not published anywhere.
 - **Latency Monitor**: SmokePing-style probing every minute (ICMP, 10 pings per target) of your router, ISP gateway and internet hosts. Tracks latency, jitter and packet loss, shows latency under load during speedtests, diagnoses where a problem is (LAN, ISP access line, upstream, one destination) and reports outages on Telegram after the connection recovers.
 - **ISP tracking**: Each test records the ISP name set in Settings, so history stays attributable after you switch provider (the first migration labels existing tests `ibred`).
 - **Fast Dashboard**: Lightweight web UI served by the backend itself, with plan-vs-actual readouts, interactive charts, light and dark themes, and CSV export.

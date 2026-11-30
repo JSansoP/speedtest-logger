@@ -1,20 +1,16 @@
-import subprocess
 from datetime import datetime
-from types import SimpleNamespace
 
 from sqlalchemy import text
 
 from backend.database import SessionLocal, engine, run_migrations
 from backend.models import AppSettings, SpeedTestResult
-from collector import worker
+from collector import cloudflare, worker
 
-OUTPUT = '{"downloadSpeed": 10, "downloadUnit": "Mbps", "uploadSpeed": 5, "uploadUnit": "Mbps", "latency": 9}'
+RESULT = cloudflare.SpeedResult(download_mbps=10, upload_mbps=5, ping_ms=9, colo="MAD")
 
 
 def run_fake_speedtest(monkeypatch):
-    monkeypatch.setattr(
-        subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=OUTPUT, returncode=0, stderr="")
-    )
+    monkeypatch.setattr(worker.cloudflare, "run", lambda: RESULT)
     worker.run_speedtest()
 
 

@@ -1,14 +1,12 @@
-import subprocess
 import urllib.error
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from collector import heartbeat, worker
+from collector import cloudflare, heartbeat, worker
 
 URL = "http://personal-vps/heartbeat/ping/speedtest"
-GOOD_OUTPUT = '{"downloadSpeed": 600, "downloadUnit": "Mbps", "uploadSpeed": 50, "uploadUnit": "Mbps", "latency": 9}'
+GOOD_RESULT = cloudflare.SpeedResult(download_mbps=600, upload_mbps=50, ping_ms=9, colo="MAD")
 
 
 @pytest.fixture
@@ -44,7 +42,7 @@ def test_errors_are_swallowed(monkeypatch, error, caplog):
 def test_successful_speedtest_pings_success(monkeypatch):
     sent = []
     monkeypatch.setattr(heartbeat, "send", lambda suffix="": sent.append(suffix))
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=GOOD_OUTPUT, returncode=0, stderr=""))
+    monkeypatch.setattr(worker.cloudflare, "run", lambda: GOOD_RESULT)
     assert worker.run_speedtest() is not None
     assert sent == [""]
 
@@ -52,7 +50,7 @@ def test_successful_speedtest_pings_success(monkeypatch):
 def test_failed_speedtest_pings_fail(monkeypatch):
     sent = []
     monkeypatch.setattr(heartbeat, "send", lambda suffix="": sent.append(suffix))
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="", returncode=1, stderr="boom"))
+    monkeypatch.setattr(worker.cloudflare, "run", MagicMock(side_effect=RuntimeError("boom")))
     assert worker.run_speedtest() is None
     assert sent == ["fail"]
 
@@ -60,5 +58,5 @@ def test_failed_speedtest_pings_fail(monkeypatch):
 def test_unreachable_monitor_does_not_break_the_speedtest(monkeypatch):
     monkeypatch.setenv("HEARTBEAT_URL", URL)
     monkeypatch.setattr(heartbeat.urllib.request, "urlopen", MagicMock(side_effect=urllib.error.URLError("down")))
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=GOOD_OUTPUT, returncode=0, stderr=""))
+    monkeypatch.setattr(worker.cloudflare, "run", lambda: GOOD_RESULT)
     assert worker.run_speedtest() is not None

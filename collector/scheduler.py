@@ -29,6 +29,14 @@ def get_interval_from_db():
     finally:
         db.close()
 
+SPEEDTEST_MINUTE = 36
+
+
+def speedtest_trigger(minutes: int) -> IntervalTrigger:
+    """Interval anchored at minute SPEEDTEST_MINUTE of the day, so hourly runs land at :36, off the busy top of the hour."""
+    return IntervalTrigger(minutes=minutes, start_date=datetime(2026, 1, 1, 0, SPEEDTEST_MINUTE))
+
+
 def update_speedtest_interval(minutes: int):
     """
     Update the speedtest job schedule dynamically.
@@ -41,14 +49,14 @@ def update_speedtest_interval(minutes: int):
             logger.info(f"Existing job found. Rescheduling. Next run was: {job.next_run_time}")
             scheduler.reschedule_job(
                 job_id="speedtest_job",
-                trigger=IntervalTrigger(minutes=minutes)
+                trigger=speedtest_trigger(minutes)
             )
             logger.info("Reschedule successful.")
         else:
             logger.warning("Job 'speedtest_job' not found. Creating a new one.")
             scheduler.add_job(
                 run_speedtest,
-                IntervalTrigger(minutes=minutes),
+                speedtest_trigger(minutes),
                 id="speedtest_job",
                 replace_existing=True,
                 misfire_grace_time=30
@@ -68,11 +76,10 @@ def start_scheduler():
     # We add a 30s grace time for misfires (if the machine is overloaded)
     scheduler.add_job(
         run_speedtest,
-        IntervalTrigger(minutes=interval_minutes),
+        speedtest_trigger(interval_minutes),
         id="speedtest_job",
         replace_existing=True,
         misfire_grace_time=30,
-        next_run_time=datetime.now() # Run first time immediately
     )
     
     # Check reports every minute
