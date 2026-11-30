@@ -45,13 +45,15 @@ Python 3.14, uv, Flask + SQLAlchemy (SQLite), APScheduler, flasgger (Swagger at 
 
 ## Deployment
 
-`HEARTBEAT_URL` uses the VPS WireGuard IP (`http://10.8.0.1/heartbeat/ping/speedtest`), not the `personal-vps` name: the container resolves through Docker DNS and the Pi has no entry for that name.
+`HEARTBEAT_URL` uses the VPS WireGuard IP (`http://10.8.0.1/heartbeat/ping/speedtest`), not the `personal-vps` name: the Pi does not resolve that name.
 
-Docker Compose service `backend` (container `speedtest-backend`, bridge network, port 5000, image `ghcr.io/jsansop/speedtest-logger:latest`, data volume `/app/data`) on the Pi (`sanso@pi-nas`). GitHub Actions builds the image on push to main; `update_and_restart.sh` pulls and restarts it. Served at `http://pi-nas/speedtest/` through OMV nginx (`deploy/nginx/speedtest.conf`, `X-Forwarded-Prefix` with `ProxyFix`); the UI uses relative URLs.
+systemd service `speedtest-logger` on the Pi (`sanso@pi-nas`, `/home/sanso/projects/speedtest-logger`), unit in `deploy/speedtest-logger.service`: runs `~/.local/bin/uv run --frozen --no-dev python main.py` as `sanso` with `CAP_NET_RAW` (ambient) for ICMP, `TZ=UTC`, `.env` as `EnvironmentFile`, Flask on `0.0.0.0:5000` (same exposure as the old Docker port mapping). SQLite at `data/speedtest.db` (`DATA_DIR` default is the repo's `data/`). Deploy: `./update_and_restart.sh` as `sanso` (git pull, `uv sync`, install unit, restart). Logs: `journalctl -u speedtest-logger`. CI (`.github/workflows/ci.yml`) only lints and tests. Served at `http://pi-nas/speedtest/` through OMV nginx (`deploy/nginx/speedtest.conf`, `X-Forwarded-Prefix` with `ProxyFix`); the UI uses relative URLs.
+
+Until 2026-11-30 it ran as a Docker container (`speedtest-backend`, image built on GitHub Actions for ARM64) because fast-cli needed Node and a headless Chromium (Puppeteer). The Cloudflare test is plain Python, so the container was dropped.
 
 ## Pitfalls
 
-- ICMP needs raw sockets: the container runs as root with the default Docker `NET_RAW`, which works from the bridge network including the VPS over WireGuard (Docker masquerades the bridge traffic leaving through `wg0`). `ping` and `traceroute` binaries are not installed; use icmplib (`icmplib.traceroute` works).
+- ICMP needs raw sockets (`privileged=True` in icmplib): the unit grants `CAP_NET_RAW`. Running `main.py` by hand as a normal user makes the probes fail. `traceroute` is not installed on the Pi; use icmplib (`icmplib.traceroute` works) or `ping -t <ttl>`.
 - Never hit the network in tests; `tests/conftest.py` makes any real probe raise.
 - Telegram messages use legacy Markdown: escape user-defined names (`reporting.alerts.escape_markdown`).
 - Change settings only through `/api/settings`; latency keys are validated in `backend/latency.py`.

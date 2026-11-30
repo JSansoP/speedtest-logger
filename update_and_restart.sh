@@ -1,44 +1,22 @@
 #!/bin/bash
-set -e
+# Run as the service user (not with sudo) from the repository root.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+UV="${UV:-$HOME/.local/bin/uv}"
 
 echo "Pulling latest changes from git..."
-if [ -n "$SUDO_USER" ]; then
-    sudo -u "$SUDO_USER" git pull || true
-else
-    git pull || true
-fi
+git pull --ff-only
 
-echo "Pulling pre-built docker image..."
-docker compose pull || true
+echo "Syncing dependencies..."
+"$UV" sync --frozen --no-dev
 
-echo "Stopping existing containers..."
-docker compose down --remove-orphans || true
+echo "Installing systemd unit..."
+sudo install -m 644 deploy/speedtest-logger.service /etc/systemd/system/speedtest-logger.service
+sudo systemctl daemon-reload
+sudo systemctl enable speedtest-logger >/dev/null
 
-echo "Starting containers..."
-docker compose up -d --remove-orphans
-
-echo "Removing old Speedtest Logger images..."
-IMAGE_REPO="${IMAGE_REPO:-ghcr.io/jsansop/speedtest-logger}"
-IMAGE_LABEL="${IMAGE_LABEL:-org.opencontainers.image.source=https://github.com/JSansoP/speedtest-logger}"
-COMPOSE_LABEL="${COMPOSE_LABEL:-com.docker.compose.project=speedtest-logger}"
-CURRENT_IMAGE=$(docker image inspect --format '{{.Id}}' "$IMAGE_REPO:latest" 2>/dev/null || true)
-if [ -n "$CURRENT_IMAGE" ]; then
-    OLD_IMAGES=$(
-        {
-            docker images --no-trunc --quiet --filter "reference=$IMAGE_REPO"
-            docker images --no-trunc --quiet --filter "label=$IMAGE_LABEL"
-            docker images --no-trunc --quiet --filter "label=$COMPOSE_LABEL"
-        } | sort -u | grep -vxF "$CURRENT_IMAGE" || true
-    )
-    for image in $OLD_IMAGES; do
-        docker rmi -f "$image" || true
-    done
-else
-    echo "No $IMAGE_REPO:latest image found, skipping."
-fi
-
-echo "Pruning dangling docker images..."
-docker image prune -f
-
-echo "Done! Speedtest Logger is running."
-
+echo "Restarting service..."
+sudo systemctl restart speedtest-logger
+sleep 3
+systemctl is-active speedtest-logger
