@@ -127,5 +127,38 @@ def test_meter_skips_warmup_bytes():
     assert meter.mbps() == pytest.approx(400.0)
 
 
+def test_meter_skips_trickling_tail():
+    meter = cloudflare._Meter()
+    meter.started = 0.0
+    meter.add(10_000_000, now=1.0)
+    meter.add(50_000_000, now=2.0)
+    meter.add(50_000_000, now=3.0)
+    meter.add(1_000_000, now=150.0)
+    assert meter.mbps() == pytest.approx(400.0)
+
+
+def test_no_new_transfers_after_deadline(edge, monkeypatch):
+    monkeypatch.setattr(cloudflare, "PHASE_DEADLINE", 0.0)
+    meter = cloudflare._run_parallel([100_000] * 20, cloudflare._download)
+    assert edge.download_requests == 0
+    assert meter.mbps() == 0.0
+
+
+def test_transfer_past_deadline_stops_and_keeps_bytes(edge):
+    meter = cloudflare._Meter()
+    meter.deadline = 0.0
+    with cloudflare._client(cloudflare._transport) as client, pytest.raises(cloudflare._PhaseOver):
+        cloudflare._download(client, 1_000_000, meter)
+    assert 0 < meter.total < 1_000_000
+
+
+def test_upload_past_deadline_stops(edge):
+    meter = cloudflare._Meter()
+    meter.deadline = 0.0
+    with cloudflare._client(cloudflare._transport) as client, pytest.raises(cloudflare._PhaseOver):
+        cloudflare._upload(client, 200_000, meter)
+    assert edge.upload_requests == 0
+
+
 def test_meter_without_samples_is_zero():
     assert cloudflare._Meter().mbps() == 0.0

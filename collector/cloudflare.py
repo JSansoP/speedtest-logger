@@ -20,6 +20,8 @@ UPLOAD_CHUNK = 6_250_000
 UPLOAD_BUDGET = 25_000_000
 LATENCY_SAMPLES = 10
 WARMUP_FRACTION = 0.1
+TAIL_FRACTION = 0.1
+PHASE_DEADLINE = 30.0
 REQUEST_TIMEOUT = 30.0
 IO_CHUNK = 64 * 1024
 
@@ -42,6 +44,10 @@ class SpeedResult:
     colo: str | None
 
 
+class _PhaseOver(Exception):
+    """The phase reached PHASE_DEADLINE; the transfer stops and keeps the bytes it moved."""
+
+
 class _Meter:
     """Counts transferred bytes across threads and keeps a timeline to skip TCP slow start."""
 
@@ -49,6 +55,7 @@ class _Meter:
         self._lock = threading.Lock()
         self.total = 0
         self.started = time.monotonic()
+        self.deadline = self.started + PHASE_DEADLINE
         self.samples: list[tuple[float, int]] = []
 
     def add(self, size: int, now: float | None = None):
@@ -56,20 +63,20 @@ class _Meter:
             self.total += size
             self.samples.append((time.monotonic() if now is None else now, self.total))
 
+    def expired(self) -> bool:
+        return time.monotonic() > self.deadline
+
     def mbps(self) -> float:
-        """Throughput after the first WARMUP_FRACTION of the bytes, or over the whole run if that is too short."""
+        """Throughput between WARMUP_FRACTION and 1 - TAIL_FRACTION of the bytes (skips TCP slow start
+        and connections that trickle at the end), or over the whole run if that window is empty."""
         if not self.samples:
             return 0.0
-        end_time, end_total = self.samples[-1]
-        warm_time, warm_total = self.started, 0
-        for sample_time, sample_total in self.samples:
-            if sample_total >= self.total * WARMUP_FRACTION:
-                warm_time, warm_total = sample_time, sample_total
-                break
-        if end_time <= warm_time:
-            warm_time, warm_total = self.started, 0
-        elapsed = end_time - warm_time
-        return (end_total - warm_total) * 8 / elapsed / 1_000_000 if elapsed > 0 else 0.0
+        start = next(sample for sample in self.samples if sample[1] >= self.total * WARMUP_FRACTION)
+        end = next(sample for sample in self.samples if sample[1] >= self.total * (1 - TAIL_FRACTION))
+        if end[0] <= start[0]:
+            start, end = (self.started, 0), self.samples[-1]
+        elapsed = end[0] - start[0]
+        return (end[1] - start[1]) * 8 / elapsed / 1_000_000 if elapsed > 0 else 0.0
 
 
 def _check(response: httpx.Response):
@@ -116,8 +123,9 @@ def _measure_latency(client: httpx.Client) -> tuple[float, str | None]:
 
 
 def _run_parallel(sizes: list[int], transfer) -> _Meter:
-    """Spreads the transfers over STREAMS connections. A connection that hits a network error
-    (stall, reset) is dropped and the others take the remaining transfers; only fails if all of them fail."""
+    """Spreads the transfers over STREAMS connections until they are done or PHASE_DEADLINE passes.
+    A connection that hits a network error (stall, reset) is dropped and the others take the remaining
+    transfers; only fails if all of them fail."""
     meter = _Meter()
     pending = list(sizes)
     lock = threading.Lock()
@@ -126,11 +134,13 @@ def _run_parallel(sizes: list[int], transfer) -> _Meter:
     def worker(client: httpx.Client):
         while True:
             with lock:
-                if not pending:
+                if not pending or meter.expired():
                     return
                 size = pending.pop()
             try:
                 transfer(client, size, meter)
+            except _PhaseOver:
+                return
             except httpx.TransportError as error:
                 logger.warning("Speedtest stream dropped (%s): %s", type(error).__name__, error)
                 with lock:
@@ -155,6 +165,8 @@ def _download(client: httpx.Client, size: int, meter: _Meter):
         _check(response)
         for data in response.iter_bytes(IO_CHUNK):
             meter.add(len(data))
+            if meter.expired():
+                raise _PhaseOver
 
 
 def _upload(client: httpx.Client, size: int, meter: _Meter):
@@ -162,6 +174,8 @@ def _upload(client: httpx.Client, size: int, meter: _Meter):
         block = bytes(IO_CHUNK)
         sent = 0
         while sent < size:
+            if meter.expired():
+                raise _PhaseOver
             piece = block[: min(IO_CHUNK, size - sent)]
             yield piece
             sent += len(piece)
