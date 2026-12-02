@@ -163,7 +163,7 @@ def _run_parallel(sizes: list[int], transfer) -> _Meter:
 def _download(client: httpx.Client, size: int, meter: _Meter):
     with client.stream("GET", f"{BASE_URL}/__down", params={"bytes": size}) as response:
         _check(response)
-        for data in response.iter_bytes(IO_CHUNK):
+        for data in response.iter_bytes():
             meter.add(len(data))
             if meter.expired():
                 raise _PhaseOver
