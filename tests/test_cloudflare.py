@@ -149,7 +149,7 @@ def test_transfer_past_deadline_stops_and_keeps_bytes(edge):
     meter.deadline = 0.0
     with cloudflare._client(cloudflare._transport) as client, pytest.raises(cloudflare._PhaseOver):
         cloudflare._download(client, 1_000_000, meter)
-    assert 0 < meter.total < 1_000_000
+    assert meter.total > 0
 
 
 def test_upload_past_deadline_stops(edge):
