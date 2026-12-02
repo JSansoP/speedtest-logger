@@ -1,8 +1,14 @@
 import httpx
+import pytest
 
 from backend.database import SessionLocal
 from backend.models import SpeedTestResult
 from collector import cloudflare, worker
+
+
+@pytest.fixture(autouse=True)
+def no_retry_delay(monkeypatch):
+    monkeypatch.setattr(worker, "RETRY_DELAY", 0)
 
 
 def fake_run(result=None, error=None):
@@ -36,6 +42,59 @@ def test_network_error_returns_none(monkeypatch):
     monkeypatch.setattr(worker.cloudflare, "run", fake_run(error=httpx.ConnectError("down")))
     assert worker.run_speedtest() is None
     assert stored_results() == []
+
+
+def flaky_run(*outcomes):
+    calls = []
+
+    def run():
+        outcome = outcomes[len(calls)]
+        calls.append(outcome)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    run.calls = calls
+    return run
+
+
+def test_network_error_is_retried_once(monkeypatch):
+    sent = []
+    monkeypatch.setattr(worker.heartbeat, "send", lambda kind="": sent.append(kind))
+    run = flaky_run(httpx.ReadTimeout("The read operation timed out"), sample_result())
+    monkeypatch.setattr(worker.cloudflare, "run", run)
+    assert worker.run_speedtest() is not None
+    assert len(run.calls) == 2
+    assert len(stored_results()) == 1
+    assert sent == [""]
+
+
+def test_failed_streams_are_retried_once(monkeypatch):
+    run = flaky_run(cloudflare.StreamsFailedError("All 4 streams failed"), sample_result())
+    monkeypatch.setattr(worker.cloudflare, "run", run)
+    assert worker.run_speedtest() is not None
+    assert len(run.calls) == 2
+
+
+def test_network_error_twice_skips_run_without_fail_heartbeat(monkeypatch):
+    sent = []
+    monkeypatch.setattr(worker.heartbeat, "send", lambda kind="": sent.append(kind))
+    run = flaky_run(httpx.ReadTimeout("timeout"), httpx.WriteTimeout("timeout"))
+    monkeypatch.setattr(worker.cloudflare, "run", run)
+    assert worker.run_speedtest() is None
+    assert len(run.calls) == 2
+    assert stored_results() == []
+    assert sent == []
+
+
+def test_rate_limit_is_not_retried_and_pings_fail(monkeypatch):
+    sent = []
+    monkeypatch.setattr(worker.heartbeat, "send", lambda kind="": sent.append(kind))
+    run = flaky_run(cloudflare.RateLimitedError("429"))
+    monkeypatch.setattr(worker.cloudflare, "run", run)
+    assert worker.run_speedtest() is None
+    assert len(run.calls) == 1
+    assert sent == ["fail"]
 
 
 def test_failure_sends_fail_heartbeat(monkeypatch):

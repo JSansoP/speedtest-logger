@@ -1,5 +1,6 @@
 import logging
 import threading
+import time
 from datetime import UTC, datetime
 
 import httpx
@@ -17,6 +18,9 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 _run_lock = threading.Lock()
+
+RETRY_DELAY = 120
+TRANSIENT_ERRORS = (httpx.TransportError, cloudflare.StreamsFailedError)
 
 
 def is_running() -> bool:
@@ -62,13 +66,29 @@ def start_background_run() -> bool:
     return True
 
 
+def _measure():
+    """Runs cloudflare.run() under the load sampler, retrying once after RETRY_DELAY on a network error."""
+    for attempt in (1, 2):
+        try:
+            with probe.LoadSampler() as load_sampler:
+                result = cloudflare.run()
+            return result, load_sampler.median
+        except TRANSIENT_ERRORS as e:
+            if attempt == 2:
+                raise
+            logger.warning(f"Speedtest attempt failed ({e}), retrying in {RETRY_DELAY} s")
+            time.sleep(RETRY_DELAY)
+
+
 def _run_speedtest():
-    """Runs a Cloudflare speed test and logs the result to the DB."""
+    """Runs a Cloudflare speed test and logs the result to the DB.
+
+    A network error that survives the retry sends no heartbeat (the check's grace covers one missed run);
+    other errors (rate limit, HTTP status, database) ping /fail.
+    """
     logger.info("Starting Cloudflare speedtest...")
     try:
-        with probe.LoadSampler() as load_sampler:
-            result = cloudflare.run()
-        loaded_latency = load_sampler.median
+        result, loaded_latency = _measure()
 
         download_mbps = round(result.download_mbps, 2)
         upload_mbps = round(result.upload_mbps, 2)
@@ -106,6 +126,9 @@ def _run_speedtest():
         finally:
             db.close()
 
+    except TRANSIENT_ERRORS as e:
+        logger.error(f"Speedtest failed twice with a network error, skipping this run: {e}")
+        return None
     except (OSError, RuntimeError, ValueError, httpx.HTTPError, SQLAlchemyError) as e:
         logger.error(f"Speedtest failed: {e}")
         heartbeat.send("fail")

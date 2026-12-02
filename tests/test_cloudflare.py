@@ -17,6 +17,8 @@ class FakeEdge:
         self.uploaded = 0
         self.download_requests = 0
         self.upload_requests = 0
+        self.failing_downloads = 0
+        self.failing_uploads = 0
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         headers = {"cf-ray": "a62a3b13c9511527-MAD"}
@@ -27,12 +29,18 @@ class FakeEdge:
         if request.url.path == "/__down":
             size = int(request.url.params["bytes"])
             with self.lock:
+                if size and self.failing_downloads:
+                    self.failing_downloads -= 1
+                    raise httpx.ReadTimeout("The read operation timed out", request=request)
                 self.downloaded += size
                 self.download_requests += size > 0
             return httpx.Response(200, headers=headers, content=bytes(size))
         if request.url.path == "/__up":
             body = request.read()
             with self.lock:
+                if self.failing_uploads:
+                    self.failing_uploads -= 1
+                    raise httpx.WriteTimeout("The write operation timed out", request=request)
                 self.uploaded += len(body)
                 self.upload_requests += 1
             return httpx.Response(200, headers=headers)
@@ -81,6 +89,28 @@ def test_rate_limit_raises(edge):
 def test_other_http_error_raises(edge):
     edge.status = 503
     with pytest.raises(RuntimeError, match="503"):
+        cloudflare.run()
+
+
+def test_stalled_download_stream_is_dropped_and_others_finish(edge):
+    edge.failing_downloads = 1
+    result = cloudflare.run()
+    assert edge.download_requests == 3
+    assert 0 < edge.downloaded < 1_000_000
+    assert edge.uploaded == 200_000
+    assert result.download_mbps > 0
+
+
+def test_stalled_upload_stream_is_dropped_and_others_finish(edge):
+    edge.failing_uploads = 1
+    result = cloudflare.run()
+    assert edge.upload_requests == 3
+    assert result.upload_mbps > 0
+
+
+def test_all_streams_failing_raises(edge):
+    edge.failing_downloads = 100
+    with pytest.raises(cloudflare.StreamsFailedError, match="All 4"):
         cloudflare.run()
 
 

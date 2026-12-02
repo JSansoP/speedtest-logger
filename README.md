@@ -6,7 +6,7 @@ A self-hosted, automated internet performance monitor with a modern dashboard an
 
 ## ✨ Features
 
-- **Automated Monitoring**: Scheduled speedtests against Cloudflare's speed test (`speed.cloudflare.com`), anchored at minute 36 (hourly runs at :36, off the top of the hour). Each run uses a fixed data budget: 200 MB download and 25 MB upload over 4 parallel connections, plus 10 empty requests for latency. Results are not published anywhere.
+- **Automated Monitoring**: Scheduled speedtests against Cloudflare's speed test (`speed.cloudflare.com`), anchored at minute 36 (hourly runs at :36, off the top of the hour). Each run uses a fixed data budget: 200 MB download and 25 MB upload over 4 parallel connections, plus 10 empty requests for latency. Results are not published anywhere. A connection that stalls or drops is discarded and the others finish the transfer; if the whole test fails with a network error it is retried once 2 minutes later.
 - **Latency Monitor**: SmokePing-style probing every minute (ICMP, 10 pings per target) of your router, ISP gateway and internet hosts. Tracks latency, jitter and packet loss, shows latency under load during speedtests, diagnoses where a problem is (LAN, ISP access line, upstream, one destination) and reports outages on Telegram after the connection recovers.
 - **ISP tracking**: Each test records the ISP name set in Settings, so history stays attributable after you switch provider (the first migration labels existing tests `ibred`).
 - **Fast Dashboard**: Lightweight web UI served by the backend itself, with plan-vs-actual readouts, interactive charts, light and dark themes, and CSV export.
@@ -42,7 +42,7 @@ Edit `.env`:
 TELEGRAM_BOT_TOKEN=your_token_from_botfather
 ```
 
-Optional: set `HEARTBEAT_URL` to a [heartbeat-monitor](https://github.com/JSansoP/heartbeat-monitor) ping URL (for example `http://10.8.0.1/heartbeat/ping/speedtest`, the VPS over WireGuard). After every speedtest the backend pings it, or `<url>/fail` when the test errors. Pings use a 5 s timeout and failures are only logged, so the speedtest never depends on the monitor.
+Optional: set `HEARTBEAT_URL` to a [heartbeat-monitor](https://github.com/JSansoP/heartbeat-monitor) ping URL (for example `http://10.8.0.1/heartbeat/ping/speedtest`, the VPS over WireGuard). After every speedtest the backend pings it, or `<url>/fail` when the test errors (rate limit, HTTP error, database). A run that fails twice with a network error (timeouts on a flaky link) sends nothing, so the check's grace absorbs a single missed run; set the grace above one period. Pings use a 5 s timeout and failures are only logged, so the speedtest never depends on the monitor.
 
 ### 3. Install and run as a systemd service
 Clone the repository to `/home/sanso/projects/speedtest-logger` (or adjust `User` and the paths in `deploy/speedtest-logger.service`), then run as that user:

@@ -1,5 +1,6 @@
 """Speed test against speed.cloudflare.com with a fixed data budget per run."""
 
+import logging
 import re
 import statistics
 import threading
@@ -8,6 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 BASE_URL = "https://speed.cloudflare.com"
 STREAMS = 4
@@ -25,6 +28,10 @@ _L4_RTT = re.compile(r"cfL4;[^,]*?[?&]rtt=(\d+)")
 
 class RateLimitedError(RuntimeError):
     """Cloudflare answered 429: this IP used too much of the speed test recently."""
+
+
+class StreamsFailedError(RuntimeError):
+    """Every parallel connection of a transfer failed with a network error."""
 
 
 @dataclass
@@ -109,9 +116,12 @@ def _measure_latency(client: httpx.Client) -> tuple[float, str | None]:
 
 
 def _run_parallel(sizes: list[int], transfer) -> _Meter:
+    """Spreads the transfers over STREAMS connections. A connection that hits a network error
+    (stall, reset) is dropped and the others take the remaining transfers; only fails if all of them fail."""
     meter = _Meter()
     pending = list(sizes)
     lock = threading.Lock()
+    errors: list[httpx.TransportError] = []
 
     def worker(client: httpx.Client):
         while True:
@@ -119,7 +129,13 @@ def _run_parallel(sizes: list[int], transfer) -> _Meter:
                 if not pending:
                     return
                 size = pending.pop()
-            transfer(client, size, meter)
+            try:
+                transfer(client, size, meter)
+            except httpx.TransportError as error:
+                logger.warning("Speedtest stream dropped (%s): %s", type(error).__name__, error)
+                with lock:
+                    errors.append(error)
+                return
 
     with ThreadPoolExecutor(STREAMS) as pool:
         clients = [_client(_transport) for _ in range(STREAMS)]
@@ -129,6 +145,8 @@ def _run_parallel(sizes: list[int], transfer) -> _Meter:
         finally:
             for client in clients:
                 client.close()
+    if len(errors) == STREAMS:
+        raise StreamsFailedError(f"All {STREAMS} speedtest streams failed: {errors[-1]}")
     return meter
 
 
