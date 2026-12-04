@@ -18,6 +18,7 @@ Python 3.14, uv, Flask + SQLAlchemy (SQLite), APScheduler, flasgger (Swagger at 
 - `backend/latency.py`: pure logic and queries: settings with defaults, per-target state, `diagnose()` rules, summary payload.
 - `backend/latency_api.py`: Flask blueprint for `/api/latency*`. `backend/api.py` holds the rest. `backend/timeutil.py` has the UTC helpers shared by both.
 - `reporting/manager.py` builds scheduled Telegram reports (includes latency and outage stats). `reporting/alerts.py` sends outage and degradation alerts and resolves the bot token (env first, then DB).
+- Frontend style: Enterprise design skill shared with home-dashboard (see its `DESIGN.md`): dark by default with a light theme, IBM Plex Sans in `frontend/vendor/`, tokens at the top of `frontend/app.css`; charts read colors from CSS variables (since 2026-12-04).
 - Frontend: `frontend/app.js` (router, dashboard, history, reports, settings), `frontend/latency.js` (latency view, target management, latency settings; receives helpers through a context object to avoid circular imports).
 
 ## ISP name
