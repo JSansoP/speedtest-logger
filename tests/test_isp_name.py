@@ -4,13 +4,13 @@ from sqlalchemy import text
 
 from backend.database import SessionLocal, engine, run_migrations
 from backend.models import AppSettings, SpeedTestResult
-from collector import cloudflare, worker
+from collector import ookla, worker
 
-RESULT = cloudflare.SpeedResult(download_mbps=10, upload_mbps=5, ping_ms=9, colo="MAD")
+RESULT = ookla.SpeedResult(download_mbps=10, upload_mbps=5, ping_ms=9, server_name="Jazztel (Madrid)", server_id="63282")
 
 
 def run_fake_speedtest(monkeypatch):
-    monkeypatch.setattr(worker.cloudflare, "run", lambda: RESULT)
+    monkeypatch.setattr(worker.ookla, "run", lambda: RESULT)
     worker.run_speedtest()
 
 

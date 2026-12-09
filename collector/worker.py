@@ -3,13 +3,13 @@ import threading
 import time
 from datetime import UTC, datetime
 
-import httpx
+import speedtest
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.database import SessionLocal, engine
 from backend.models import AppSettings, Base, SpeedTestResult
-from collector import cloudflare, heartbeat, probe
+from collector import heartbeat, ookla, probe
 
 # Ensure tables are created
 Base.metadata.create_all(bind=engine)
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 _run_lock = threading.Lock()
 
 RETRY_DELAY = 120
-TRANSIENT_ERRORS = (httpx.TransportError, cloudflare.StreamsFailedError)
+TRANSIENT_ERRORS = (OSError, speedtest.SpeedtestHTTPError, speedtest.SpeedtestBestServerFailure, ookla.UnreachableError)
 
 
 def is_running() -> bool:
@@ -67,11 +67,11 @@ def start_background_run() -> bool:
 
 
 def _measure():
-    """Runs cloudflare.run() under the load sampler, retrying once after RETRY_DELAY on a network error."""
+    """Runs ookla.run() under the load sampler, retrying once after RETRY_DELAY on a network error."""
     for attempt in (1, 2):
         try:
             with probe.LoadSampler() as load_sampler:
-                result = cloudflare.run()
+                result = ookla.run()
             return result, load_sampler.median
         except TRANSIENT_ERRORS as e:
             if attempt == 2:
@@ -81,20 +81,20 @@ def _measure():
 
 
 def _run_speedtest():
-    """Runs a Cloudflare speed test and logs the result to the DB.
+    """Runs an Ookla speed test and logs the result to the DB.
 
     A network error that survives the retry sends no heartbeat (the check's grace covers one missed run);
-    other errors (rate limit, HTTP status, database) ping /fail.
+    other errors (speedtest-cli errors, database) ping /fail.
     """
-    logger.info("Starting Cloudflare speedtest...")
+    logger.info("Starting Ookla speedtest...")
     try:
         result, loaded_latency = _measure()
 
         download_mbps = round(result.download_mbps, 2)
         upload_mbps = round(result.upload_mbps, 2)
         ping = round(result.ping_ms, 2)
-        server_name = f"Cloudflare ({result.colo})" if result.colo else "Cloudflare"
-        server_id = f"cloudflare-{result.colo}" if result.colo else "cloudflare"
+        server_name = result.server_name
+        server_id = result.server_id
 
         logger.info(f"Download: {download_mbps:.2f} Mbps | Upload: {upload_mbps:.2f} Mbps | Latency: {ping:.1f} ms | Server: {server_name}")
 
@@ -129,7 +129,7 @@ def _run_speedtest():
     except TRANSIENT_ERRORS as e:
         logger.error(f"Speedtest failed twice with a network error, skipping this run: {e}")
         return None
-    except (OSError, RuntimeError, ValueError, httpx.HTTPError, SQLAlchemyError) as e:
+    except (speedtest.SpeedtestException, RuntimeError, ValueError, SQLAlchemyError) as e:
         logger.error(f"Speedtest failed: {e}")
         heartbeat.send("fail")
         return None

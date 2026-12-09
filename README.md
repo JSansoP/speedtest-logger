@@ -6,7 +6,7 @@ A self-hosted, automated internet performance monitor with a modern dashboard an
 
 ## ✨ Features
 
-- **Automated Monitoring**: Scheduled speedtests against Cloudflare's speed test (`speed.cloudflare.com`), anchored at minute 36 (hourly runs at :36, off the top of the hour). Each run uses a fixed data budget: 200 MB download and 25 MB upload over 4 parallel connections, plus 10 empty requests for latency. Results are not published anywhere. Each phase stops after 30 s, and throughput ignores the first and last 10% of the bytes, so slow start and a connection that trickles at the end do not drag the figure down. A connection that stalls or drops is discarded and the others finish the transfer; if the whole test fails with a network error it is retried once 2 minutes later.
+- **Automated Monitoring**: Scheduled speedtests against Ookla speedtest.net servers using the [speedtest-cli](https://github.com/sivel/speedtest-cli) library, anchored at minute 36 (hourly runs at :36, off the top of the hour). The server is the lowest-latency one from a fixed list in `collector/ookla.py` (Madrid and Palma), because speedtest.net's automatic selection places a Starlink CGNAT address in the wrong country. A run takes about 20 s and moves about 410 MB down and 75 MB up on a 400/50 Mb/s line. Results are not shared on speedtest.net. If the test fails with a network error it is retried once 2 minutes later.
 - **Latency Monitor**: SmokePing-style probing every minute (ICMP, 10 pings per target) of your router, ISP gateway and internet hosts. Tracks latency, jitter and packet loss, shows latency under load during speedtests, diagnoses where a problem is (LAN, ISP access line, upstream, one destination) and reports outages on Telegram after the connection recovers.
 - **ISP tracking**: Each test records the ISP name set in Settings, so history stays attributable after you switch provider (the first migration labels existing tests `ibred`).
 - **Fast Dashboard**: Lightweight web UI served by the backend itself, with plan-vs-actual readouts, interactive charts, light and dark themes, and CSV export.
@@ -42,7 +42,7 @@ Edit `.env`:
 TELEGRAM_BOT_TOKEN=your_token_from_botfather
 ```
 
-Optional: set `HEARTBEAT_URL` to a [heartbeat-monitor](https://github.com/JSansoP/heartbeat-monitor) ping URL (for example `http://10.8.0.1/heartbeat/ping/speedtest`, the VPS over WireGuard). After every speedtest the backend pings it, or `<url>/fail` when the test errors (rate limit, HTTP error, database). A run that fails twice with a network error (timeouts on a flaky link) sends nothing, so the check's grace absorbs a single missed run; set the grace above one period. Pings use a 5 s timeout and failures are only logged, so the speedtest never depends on the monitor.
+Optional: set `HEARTBEAT_URL` to a [heartbeat-monitor](https://github.com/JSansoP/heartbeat-monitor) ping URL (for example `http://10.8.0.1/heartbeat/ping/speedtest`, the VPS over WireGuard). After every speedtest the backend pings it, or `<url>/fail` when the test errors (speedtest-cli error, database). A run that fails twice with a network error (timeouts on a flaky link) sends nothing, so the check's grace absorbs a single missed run; set the grace above one period. Pings use a 5 s timeout and failures are only logged, so the speedtest never depends on the monitor.
 
 ### 3. Install and run as a systemd service
 Clone the repository to `/home/sanso/projects/speedtest-logger` (or adjust `User` and the paths in `deploy/speedtest-logger.service`), then run as that user:
@@ -105,7 +105,7 @@ Check the real-time state of the background scheduler:
 │   ├── database.py       # SQLAlchemy Connection & SQLite
 │   └── models.py         # Database Schema
 ├── collector/
-│   ├── cloudflare.py     # Bandwidth test against speed.cloudflare.com
+│   ├── ookla.py          # Bandwidth test against Ookla servers (speedtest-cli)
 │   ├── heartbeat.py      # Optional pings to heartbeat-monitor
 │   ├── latency.py        # Probe rounds, rollups, outage tracking, alerts
 │   ├── probe.py          # ICMP probing layer (icmplib)

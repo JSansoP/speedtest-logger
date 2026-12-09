@@ -258,7 +258,7 @@ async function refreshStatus() {
     if (latest) toast(`Test finished: ${formatSpeed(latest.download)} Mbps down, ${formatSpeed(latest.upload)} Mbps up, ${formatPing(latest.ping)} ms.`);
     else toast("Test finished.");
   } else if (finished) {
-    toast("The test did not produce a result. Check the backend logs (Cloudflare may be rate limiting the test).", "error");
+    toast("The test did not produce a result. Check the backend logs.", "error");
   }
   if (newResult && ["dashboard", "history"].includes(currentView())) render();
   scheduleStatus();

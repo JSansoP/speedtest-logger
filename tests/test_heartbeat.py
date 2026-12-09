@@ -3,10 +3,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from collector import cloudflare, heartbeat, worker
+from collector import heartbeat, ookla, worker
 
 URL = "http://personal-vps/heartbeat/ping/speedtest"
-GOOD_RESULT = cloudflare.SpeedResult(download_mbps=600, upload_mbps=50, ping_ms=9, colo="MAD")
+GOOD_RESULT = ookla.SpeedResult(download_mbps=600, upload_mbps=50, ping_ms=9, server_name="Jazztel (Madrid)", server_id="63282")
 
 
 @pytest.fixture
@@ -42,7 +42,7 @@ def test_errors_are_swallowed(monkeypatch, error, caplog):
 def test_successful_speedtest_pings_success(monkeypatch):
     sent = []
     monkeypatch.setattr(heartbeat, "send", lambda suffix="": sent.append(suffix))
-    monkeypatch.setattr(worker.cloudflare, "run", lambda: GOOD_RESULT)
+    monkeypatch.setattr(worker.ookla, "run", lambda: GOOD_RESULT)
     assert worker.run_speedtest() is not None
     assert sent == [""]
 
@@ -50,7 +50,7 @@ def test_successful_speedtest_pings_success(monkeypatch):
 def test_failed_speedtest_pings_fail(monkeypatch):
     sent = []
     monkeypatch.setattr(heartbeat, "send", lambda suffix="": sent.append(suffix))
-    monkeypatch.setattr(worker.cloudflare, "run", MagicMock(side_effect=RuntimeError("boom")))
+    monkeypatch.setattr(worker.ookla, "run", MagicMock(side_effect=RuntimeError("boom")))
     assert worker.run_speedtest() is None
     assert sent == ["fail"]
 
@@ -58,5 +58,5 @@ def test_failed_speedtest_pings_fail(monkeypatch):
 def test_unreachable_monitor_does_not_break_the_speedtest(monkeypatch):
     monkeypatch.setenv("HEARTBEAT_URL", URL)
     monkeypatch.setattr(heartbeat.urllib.request, "urlopen", MagicMock(side_effect=urllib.error.URLError("down")))
-    monkeypatch.setattr(worker.cloudflare, "run", lambda: GOOD_RESULT)
+    monkeypatch.setattr(worker.ookla, "run", lambda: GOOD_RESULT)
     assert worker.run_speedtest() is not None
